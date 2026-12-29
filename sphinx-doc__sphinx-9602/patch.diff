@@ -1,0 +1,118 @@
+diff --git a/sphinx/domains/python.py b/sphinx/domains/python.py
+index 9875a9f4b..beb4887c7 100644
+--- a/sphinx/domains/python.py
++++ b/sphinx/domains/python.py
+@@ -23,7 +23,8 @@ from docutils.parsers.rst import directives
+ from docutils.parsers.rst.states import Inliner
+ 
+ from sphinx import addnodes
+-from sphinx.addnodes import desc_signature, pending_xref, pending_xref_condition
++from sphinx.addnodes import (desc_signature, pending_xref, pending_xref_condition,
++                                  desc_sig_literal_number, desc_sig_literal_string)
+ from sphinx.application import Sphinx
+ from sphinx.builders import Builder
+ from sphinx.deprecation import RemovedInSphinx50Warning
+@@ -109,7 +110,7 @@ def type_to_xref(text: str, env: BuildEnvironment = None) -> addnodes.pending_xr
+ 
+ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Node]:
+     """Parse type annotation."""
+-    def unparse(node: ast.AST) -> List[Node]:
++    def unparse(node: ast.AST, literal: bool = False) -> List[Node]:
+         if isinstance(node, ast.Attribute):
+             return [nodes.Text("%s.%s" % (unparse(node.value)[0], node.attr))]
+         elif isinstance(node, ast.BinOp):
+@@ -123,7 +124,21 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+             if node.value is Ellipsis:
+                 return [addnodes.desc_sig_punctuation('', "...")]
+             else:
+-                return [nodes.Text(node.value)]
++                if literal:
++                    if isinstance(node.value, bool):
++                        # Booleans are a subclass of int, so check them first
++                        return [addnodes.desc_sig_keyword('', str(node.value))]
++                    elif isinstance(node.value, int):
++                        return [desc_sig_literal_number('', str(node.value))]
++                    elif isinstance(node.value, str):
++                        return [desc_sig_literal_string('', node.value)]
++                    elif node.value is None:
++                        return [addnodes.desc_sig_keyword('', 'None')]
++                    else:
++                        # fallback for other constant types (e.g., bytes, float)
++                        return [addnodes.desc_sig_literal_string('', repr(node.value))]
++                else:
++                    return [nodes.Text(node.value)]
+         elif isinstance(node, ast.Expr):
+             return unparse(node.value)
+         elif isinstance(node, ast.Index):
+@@ -135,7 +150,7 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+                 # last element of result if the for-loop was run at least
+                 # once
+                 for elem in node.elts:
+-                    result.extend(unparse(elem))
++                    result.extend(unparse(elem, literal=literal))
+                     result.append(addnodes.desc_sig_punctuation('', ', '))
+                 result.pop()
+             result.append(addnodes.desc_sig_punctuation('', ']'))
+@@ -143,18 +158,30 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+         elif isinstance(node, ast.Module):
+             return sum((unparse(e) for e in node.body), [])
+         elif isinstance(node, ast.Name):
++            if literal:
++                return [nodes.Text(node.id)]
+             return [nodes.Text(node.id)]
+         elif isinstance(node, ast.Subscript):
+             result = unparse(node.value)
+             result.append(addnodes.desc_sig_punctuation('', '['))
+-            result.extend(unparse(node.slice))
++            if isinstance(node.value, ast.Name) and node.value.id == 'Literal':
++                # For Literal[...], don't try to resolve values as types
++                result.extend(unparse(node.slice, literal=True))
++            elif (isinstance(node.value, ast.Attribute) and
++                  node.value.attr == 'Literal' and
++                  isinstance(node.value.value, ast.Name) and
++                  node.value.value.id in ('typing', 'typing_extensions')):
++                # For typing.Literal[...] or typing_extensions.Literal[...], don't try to resolve values as types
++                result.extend(unparse(node.slice, literal=True))
++            else:
++                result.extend(unparse(node.slice))
+             result.append(addnodes.desc_sig_punctuation('', ']'))
+             return result
+         elif isinstance(node, ast.Tuple):
+             if node.elts:
+                 result = []
+                 for elem in node.elts:
+-                    result.extend(unparse(elem))
++                    result.extend(unparse(elem, literal=literal))
+                     result.append(addnodes.desc_sig_punctuation('', ', '))
+                 result.pop()
+             else:
+@@ -162,12 +189,28 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+                           addnodes.desc_sig_punctuation('', ')')]
+ 
+             return result
++        elif isinstance(node, ast.UnaryOp):
++            if isinstance(node.op, ast.USub):
++                result = [addnodes.desc_sig_punctuation('', '-')]
++                result.extend(unparse(node.operand, literal=literal))
++                return result
++            else:
++                # Fallback for other unary operators
++                raise SyntaxError
+         else:
+             if sys.version_info < (3, 8):
+                 if isinstance(node, ast.Ellipsis):
+                     return [addnodes.desc_sig_punctuation('', "...")]
+                 elif isinstance(node, ast.NameConstant):
+-                    return [nodes.Text(node.value)]
++                    if literal:
++                        if isinstance(node.value, bool):
++                            return [addnodes.desc_sig_keyword('', str(node.value))]
++                        elif node.value is None:
++                            return [addnodes.desc_sig_keyword('', 'None')]
++                        else:
++                            return [nodes.Text(str(node.value))]
++                    else:
++                        return [nodes.Text(node.value)]
+ 
+             raise SyntaxError  # unsupported syntax
+ 

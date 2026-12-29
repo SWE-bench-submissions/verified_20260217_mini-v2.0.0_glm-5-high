@@ -1,0 +1,25 @@
+diff --git a/django/db/models/query_utils.py b/django/db/models/query_utils.py
+index 189fb4fa44..53874b885f 100644
+--- a/django/db/models/query_utils.py
++++ b/django/db/models/query_utils.py
+@@ -12,6 +12,7 @@ from collections import namedtuple
+ 
+ from django.db.models.constants import LOOKUP_SEP
+ from django.utils import tree
++import enum
+ 
+ # PathInfo is used when converting lookups (fk__somecol). The contents
+ # describe the relation in Model terms (model Options and Fields for both
+@@ -138,6 +139,12 @@ class DeferredAttribute:
+             data[field_name] = val
+         return data[field_name]
+ 
++    def __set__(self, instance, value):
++        instance.__dict__[self.field.attname] = value.value if isinstance(value, enum.Enum) else value
++
++    def __delete__(self, instance):
++        del instance.__dict__[self.field.attname]
++
+     def _check_parent_chain(self, instance):
+         """
+         Check if the field value can be fetched from a parent field already

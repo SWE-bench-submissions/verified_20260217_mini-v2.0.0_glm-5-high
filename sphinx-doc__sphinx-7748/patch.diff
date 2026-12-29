@@ -1,0 +1,78 @@
+diff --git a/sphinx/ext/autodoc/__init__.py b/sphinx/ext/autodoc/__init__.py
+index f8e4be999..46e7d87f9 100644
+--- a/sphinx/ext/autodoc/__init__.py
++++ b/sphinx/ext/autodoc/__init__.py
+@@ -1049,6 +1049,7 @@ class DocstringSignatureMixin:
+             # no lines in docstring, no match
+             if not doclines:
+                 continue
++            
+             # match first line of docstring against signature RE
+             match = py_ext_sig_re.match(doclines[0])
+             if not match:
+@@ -1062,10 +1063,35 @@ class DocstringSignatureMixin:
+                     valid_names.extend(cls.__name__ for cls in self.object.__mro__)
+             if base not in valid_names:
+                 continue
++            
++            # Collect all signatures (for overloaded methods, like in SWIG-wrapped C++ classes)
++            signatures = [(args, retann)]
++            line_index = 1  # Start from the second line
++            
++            # Continue checking subsequent lines for more signatures
++            while line_index < len(doclines):
++                next_match = py_ext_sig_re.match(doclines[line_index])
++                if not next_match:
++                    break
++                next_exmod, next_path, next_base, next_args, next_retann = next_match.groups()
++                # The base name must also match for overloaded signatures
++                if next_base not in valid_names:
++                    break
++                signatures.append((next_args, next_retann))
++                line_index += 1
++            
+             # re-prepare docstring to ignore more leading indentation
+             tab_width = self.directive.state.document.settings.tab_width  # type: ignore
+-            self._new_docstrings[i] = prepare_docstring('\n'.join(doclines[1:]),
++            self._new_docstrings[i] = prepare_docstring('\n'.join(doclines[line_index:]),
+                                                         tabsize=tab_width)
++            
++            # For backward compatibility, return the first signature's args and retann
++            # But also store additional signatures for format_signature to use
++            if len(signatures) > 1:
++                self._additional_signatures = signatures[1:]  # type: ignore
++            else:
++                self._additional_signatures = None  # type: ignore
++            
+             result = args, retann
+             # don't look any further
+             break
+@@ -1088,6 +1114,18 @@ class DocstringSignatureMixin:
+             result = self._find_signature()
+             if result is not None:
+                 self.args, self.retann = result
++        
++        # Handle additional signatures from overloaded methods
++        if getattr(self, '_additional_signatures', None):  # type: ignore
++            sigs = [super().format_signature(**kwargs)]  # type: ignore
++            for args, retann in self._additional_signatures:  # type: ignore
++                # Format each additional signature
++                sig = "(%s)" % args
++                if retann:
++                    sig += " -> %s" % retann
++                sigs.append(sig)
++            return "\n".join(sigs)
++        
+         return super().format_signature(**kwargs)  # type: ignore
+ 
+ 
+@@ -1106,6 +1144,9 @@ class DocstringStripSignatureMixin(DocstringSignatureMixin):
+                 # DocstringSignatureMixin.format_signature.
+                 # Documenter.format_signature use self.args value to format.
+                 _args, self.retann = result
++        # For properties and attributes, we strip signatures but don't use them
++        # So clear any additional signatures that were collected
++        self._additional_signatures = None  # type: ignore
+         return super().format_signature(**kwargs)
+ 
+ 

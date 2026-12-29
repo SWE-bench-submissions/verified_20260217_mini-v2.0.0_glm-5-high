@@ -1,0 +1,99 @@
+diff --git a/django/db/models/sql/query.py b/django/db/models/sql/query.py
+index 9735ce10c8..5969285e22 100644
+--- a/django/db/models/sql/query.py
++++ b/django/db/models/sql/query.py
+@@ -551,8 +551,94 @@ class Query(BaseExpression):
+         """
+         obj = self.clone()
+         obj.add_annotation(Count("*"), alias="__count", is_summary=True)
++        # Remove unused annotations to avoid unnecessary subqueries.
++        obj._remove_unused_annotations(["__count"])
+         return obj.get_aggregation(using, ["__count"])["__count"]
+ 
++    def _remove_unused_annotations(self, added_aggregate_names):
++        """
++        Remove annotations that are not referenced by the where clause,
++        order_by clause, or other annotations, and are not needed for
++        GROUP BY.
++        """
++        if not self.annotations:
++            return
++        
++        # Collect all expressions referenced by the where clause and order_by
++        referenced_exprs = set()
++        
++        # Walk through where clause (including HAVING conditions)
++        # Use leaves() to get leaf expressions from WhereNode
++        for child in self.where.leaves():
++            if hasattr(child, 'flatten'):
++                for expr in child.flatten():
++                    referenced_exprs.add(expr)
++            else:
++                referenced_exprs.add(child)
++        
++        # Walk through order_by
++        for order_item in self.order_by:
++            if isinstance(order_item, str):
++                # String reference to annotation - handled separately below
++                pass
++            elif hasattr(order_item, 'flatten'):
++                for expr in order_item.flatten():
++                    referenced_exprs.add(expr)
++        
++        # Determine which annotations are needed
++        needed_annotations = set()
++        
++        def mark_needed(annotation_alias):
++            """Mark an annotation as needed and recursively mark dependencies."""
++            if annotation_alias in needed_annotations or annotation_alias in added_aggregate_names:
++                return
++            needed_annotations.add(annotation_alias)
++            # Check if this annotation references other annotations
++            ann_expr = self.annotations[annotation_alias]
++            for expr in ann_expr.flatten():
++                # Check if this expression matches any annotation
++                for alias, annotation in self.annotations.items():
++                    if expr is annotation or expr == annotation:
++                        mark_needed(alias)
++        
++        # Mark annotations that are directly referenced by where or order_by
++        for alias, annotation in self.annotations.items():
++            if alias in added_aggregate_names:
++                continue
++            # Check if this annotation is referenced by where clause
++            for ref_expr in referenced_exprs:
++                if ref_expr is annotation or ref_expr == annotation:
++                    mark_needed(alias)
++                    break
++        
++        # Check string references in order_by
++        for order_item in self.order_by:
++            if isinstance(order_item, str):
++                alias = order_item.lstrip('-')
++                if alias in self.annotations:
++                    mark_needed(alias)
++        
++        # Also keep annotations that are needed for GROUP BY
++        # (non-aggregate annotations with get_group_by_cols())
++        for alias, annotation in self.annotations.items():
++            if alias in added_aggregate_names or alias in needed_annotations:
++                continue
++            # Keep non-aggregate annotations that have group_by_cols
++            if not annotation.contains_aggregate and annotation.get_group_by_cols():
++                mark_needed(alias)
++        
++        # Remove unused annotations and their joins
++        aliases_to_remove = set(self.annotations.keys()) - needed_annotations - set(added_aggregate_names)
++        for alias in aliases_to_remove:
++            annotation = self.annotations[alias]
++            # Collect table aliases used by the annotation
++            for col in self._gen_cols([annotation], include_external=True):
++                if hasattr(col, 'alias') and col.alias in self.alias_refcount:
++                    self.unref_alias(col.alias)
++            del self.annotations[alias]
++        if self.annotation_select_mask is not None:
++            self.set_annotation_mask(self.annotation_select_mask - aliases_to_remove)
++
+     def has_filters(self):
+         return self.where
+ 

@@ -1,0 +1,58 @@
+diff --git a/sympy/polys/polytools.py b/sympy/polys/polytools.py
+index c9e77a901f..53e6059acf 100644
+--- a/sympy/polys/polytools.py
++++ b/sympy/polys/polytools.py
+@@ -5895,6 +5895,33 @@ def _factors_product(factors):
+     return Mul(*[f.as_expr()**k for f, k in factors])
+ 
+ 
++def _combine_sqf_factors(factors):
++    """Combine factors with the same multiplicity for square-free factorization.
++    
++    For sqf_list, factors with the same multiplicity should be combined
++    into a single polynomial factor.
++    """
++    if not factors:
++        return factors
++    
++    # Group factors by their multiplicity (exp)
++    grouped = sift(factors, lambda f: f[1])
++    
++    result = []
++    for k in sorted(grouped.keys()):
++        group = grouped[k]
++        if len(group) == 1:
++            result.append(group[0])
++        else:
++            # Multiply all factors in the group
++            prod = group[0][0]
++            for f, exp in group[1:]:
++                prod = prod * f
++            result.append((prod, k))
++    
++    return result
++
++
+ def _symbolic_factor_list(expr, opt, method):
+     """Helper function for :func:`_symbolic_factor`. """
+     coeff, factors = S.One, []
+@@ -5959,6 +5986,8 @@ def _symbolic_factor(expr, opt, method):
+         if hasattr(expr,'_eval_factor'):
+             return expr._eval_factor()
+         coeff, factors = _symbolic_factor_list(together(expr, fraction=opt['fraction']), opt, method)
++        if method == 'sqf':
++            factors = _combine_sqf_factors(factors)
+         return _keep_coeff(coeff, _factors_product(factors))
+     elif hasattr(expr, 'args'):
+         return expr.func(*[_symbolic_factor(arg, opt, method) for arg in expr.args])
+@@ -5998,6 +6027,10 @@ def _generic_factor_list(expr, gens, args, method):
+         fp = _sorted_factors(fp, method)
+         fq = _sorted_factors(fq, method)
+ 
++        if method == 'sqf':
++            fp = _combine_sqf_factors(fp)
++            fq = _combine_sqf_factors(fq)
++
+         if not opt.polys:
+             fp = [(f.as_expr(), k) for f, k in fp]
+             fq = [(f.as_expr(), k) for f, k in fq]

@@ -1,0 +1,59 @@
+diff --git a/sympy/concrete/summations.py b/sympy/concrete/summations.py
+index 372487664..f0ce8bc54 100644
+--- a/sympy/concrete/summations.py
++++ b/sympy/concrete/summations.py
+@@ -876,6 +876,29 @@ def eval_sum(f, limits):
+     if definite and (dif < 100):
+         return eval_sum_direct(f, (i, a, b))
+     if isinstance(f, Piecewise):
++        # Try to evaluate the Piecewise sum by checking if conditions are
++        # implied by the summation range
++        from sympy.sets import Interval
++        from sympy.core.relational import Le, Lt, Ge, Gt
++        
++        # Check if any Piecewise condition is implied by the summation range
++        interval = Interval(a, b)
++        interval_rel = interval.as_relational(i)
++        
++        # Try to find a piece whose condition matches the summation range
++        for expr, cond in f.args:
++            if cond == interval_rel:
++                # The condition is exactly the summation range
++                # So we can replace the Piecewise with the expression
++                return eval_sum(expr, limits)
++            # Check if cond is a conjunction containing the interval relation
++            if isinstance(cond, And) and isinstance(interval_rel, And):
++                # Canonicalize both to compare
++                cond_set = set(cond.args)
++                interval_set = set(interval_rel.args)
++                if cond_set == interval_set:
++                    return eval_sum(expr, limits)
++        
+         return None
+     # Try to do it symbolically. Even when the number of terms is known,
+     # this can save time when b-a is big.
+diff --git a/sympy/matrices/expressions/matexpr.py b/sympy/matrices/expressions/matexpr.py
+index b4d759836..f2dfc9bfa 100644
+--- a/sympy/matrices/expressions/matexpr.py
++++ b/sympy/matrices/expressions/matexpr.py
+@@ -8,6 +8,7 @@
+ from sympy.core.sympify import SympifyError, sympify
+ from sympy.functions import conjugate, adjoint
+ from sympy.matrices import ShapeError
++from sympy.functions.special.tensor_functions import KroneckerDelta
+ from sympy.simplify import simplify
+ 
+ 
+@@ -476,11 +477,7 @@ def conjugate(self):
+         return self
+ 
+     def _entry(self, i, j):
+-        if i == j:
+-            return S.One
+-        else:
+-            return S.Zero
+-
++        return KroneckerDelta(i, j)
+     def _eval_determinant(self):
+         return S.One
+ 

@@ -1,0 +1,50 @@
+diff --git a/sympy/solvers/inequalities.py b/sympy/solvers/inequalities.py
+index 9127d217f1..dd083fc96b 100644
+--- a/sympy/solvers/inequalities.py
++++ b/sympy/solvers/inequalities.py
+@@ -8,6 +8,7 @@
+ from sympy.core.relational import Relational, Eq, Ge, Lt
+ from sympy.sets import Interval
+ from sympy.sets.sets import FiniteSet, Union, EmptySet, Intersection
++from sympy.sets.conditionset import ConditionSet
+ from sympy.core.singleton import S
+ from sympy.core.function import expand_mul
+ 
+@@ -412,12 +413,19 @@ def solve_univariate_inequality(expr, gen, relational=True, domain=S.Reals, cont
+         True if expr is known to be continuous over the given domain
+         (and so continuous_domain() doesn't need to be called on it)
+ 
++    Returns
++    =======
++
++    Set
++        A set of values for which the inequality is true. If the solution
++        cannot be determined, a ConditionSet is returned.
++
+     Raises
+     ======
+ 
+     NotImplementedError
+-        The solution of the inequality cannot be determined due to limitation
+-        in :func:`sympy.solvers.solveset.solvify`.
++        In some cases when sorting of roots is not supported or the
++        relationship does not evaluate properly.
+ 
+     Notes
+     =====
+@@ -526,12 +534,9 @@ def solve_univariate_inequality(expr, gen, relational=True, domain=S.Reals, cont
+                     # in which case we raise ValueError
+                     raise ValueError
+             except (ValueError, NotImplementedError):
+-                # replace gen with generic x since it's
+-                # univariate anyway
+-                raise NotImplementedError(filldedent('''
+-                    The inequality, %s, cannot be solved using
+-                    solve_univariate_inequality.
+-                    ''' % expr.subs(gen, Symbol('x'))))
++                # Return a ConditionSet when we can't solve
++                rv = ConditionSet(gen, expr, domain)
++                return rv if not relational else rv.as_relational(_gen)
+ 
+             expanded_e = expand_mul(e)
+             def valid(x):

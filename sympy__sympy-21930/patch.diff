@@ -1,0 +1,15 @@
+diff --git a/sympy/printing/latex.py b/sympy/printing/latex.py
+index 64d3207d09..82042840d4 100644
+--- a/sympy/printing/latex.py
++++ b/sympy/printing/latex.py
+@@ -667,6 +667,10 @@ def _helper_print_standard_power(self, expr, template):
+         base = self.parenthesize(expr.base, PRECEDENCE['Pow'])
+         if expr.base.is_Symbol:
+             base = self.parenthesize_super(base)
++        elif "^" in base and not base.startswith(r'\left('):
++            # Protect superscripts in the base when raised to a power,
++            # but only if the base is not already wrapped in \left( ... \right)
++            base = self.parenthesize_super(base)
+         elif (isinstance(expr.base, Derivative)
+             and base.startswith(r'\left(')
+             and re.match(r'\\left\(\\d?d?dot', base)

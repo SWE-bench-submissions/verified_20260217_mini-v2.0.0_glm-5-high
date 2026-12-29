@@ -1,0 +1,21 @@
+diff --git a/django/db/migrations/autodetector.py b/django/db/migrations/autodetector.py
+index 30616c0172..e5902fef00 100644
+--- a/django/db/migrations/autodetector.py
++++ b/django/db/migrations/autodetector.py
+@@ -571,6 +571,16 @@ class MigrationAutodetector:
+                     None,
+                     True
+                 ))
++            # Depend on the removal of any fields that are being removed from
++            # base classes and redeclared in the new model.
++            for base in model_state.bases:
++                if isinstance(base, str) and "." in base:
++                    base_app_label, base_name = base.split(".", 1)
++                    # Check if any fields being removed from the base have the same name
++                    # as fields in the new model
++                    for field_name in model_state.fields:
++                        if (base_app_label, base_name.lower(), field_name) in self.old_field_keys - self.new_field_keys:
++                            dependencies.append((base_app_label, base_name.lower(), field_name, False))
+             # Generate creation operation
+             self.add_operation(
+                 app_label,

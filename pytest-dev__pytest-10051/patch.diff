@@ -1,0 +1,22 @@
+diff --git a/src/_pytest/logging.py b/src/_pytest/logging.py
+index a4f4214b1..0726b3f4a 100644
+--- a/src/_pytest/logging.py
++++ b/src/_pytest/logging.py
+@@ -440,6 +440,17 @@ class LogCaptureFixture:
+ 
+     def clear(self) -> None:
+         """Reset the list of log records and the captured log text."""
++        caplog_records = self._item.stash[caplog_records_key]
++
++        # Find the current phase by looking for the records list that matches
++        # the handler's records list (same object identity)
++        for when, records in caplog_records.items():
++            if records is self.handler.records:
++                self.handler.reset()
++                caplog_records[when] = self.handler.records
++                return
++
++        # If no phase found (shouldn't happen), just reset
+         self.handler.reset()
+ 
+     def set_level(self, level: Union[int, str], logger: Optional[str] = None) -> None:

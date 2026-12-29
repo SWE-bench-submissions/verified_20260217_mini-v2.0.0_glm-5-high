@@ -1,0 +1,56 @@
+diff --git a/sympy/codegen/ast.py b/sympy/codegen/ast.py
+index a02714b174..c64b710e19 100644
+--- a/sympy/codegen/ast.py
++++ b/sympy/codegen/ast.py
+@@ -895,7 +895,7 @@ class String(Token):
+ 
+     """
+     __slots__ = ('text',)
+-    not_in_args = ['text']
++    not_in_args = []
+     is_Atom = True
+ 
+     @classmethod
+@@ -907,6 +907,29 @@ def _construct_text(cls, text):
+     def _sympystr(self, printer, *args, **kwargs):
+         return self.text
+ 
++    def matches(self, expr, repl_dict=None, old=False):
++        """Helper method for match() that looks for a match between Wild symbols
++        in self and expressions in expr.
++
++        Explanation
++        ===========
++
++        This method is overridden from ``Basic`` to handle the case where
++        ``text`` is a plain string (not a ``Basic`` instance).
++        """
++        expr = sympify(expr)
++        if not isinstance(expr, self.__class__):
++            return None
++        if repl_dict is None:
++            repl_dict = dict()
++        else:
++            repl_dict = repl_dict.copy()
++        if self == expr:
++            return repl_dict
++        if self.text == expr.text:
++            return repl_dict
++        return None
++
+ 
+ class QuotedString(String):
+     """ Represents a string which should be printed with quotes. """
+diff --git a/sympy/core/basic.py b/sympy/core/basic.py
+index 346169741a..088708b2af 100644
+--- a/sympy/core/basic.py
++++ b/sympy/core/basic.py
+@@ -496,7 +496,7 @@ def atoms(self, *types):
+         if types:
+             result = {node for node in nodes if isinstance(node, types)}
+         else:
+-            result = {node for node in nodes if not node.args}
++            result = {node for node in nodes if isinstance(node, Basic) and (node.is_Atom or not node.args)}
+         return result
+ 
+     @property

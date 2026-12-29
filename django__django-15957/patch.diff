@@ -1,0 +1,77 @@
+diff --git a/django/db/models/fields/related_descriptors.py b/django/db/models/fields/related_descriptors.py
+index b192df4fbf..556242d723 100644
+--- a/django/db/models/fields/related_descriptors.py
++++ b/django/db/models/fields/related_descriptors.py
+@@ -145,6 +145,10 @@ class ForwardManyToOneDescriptor:
+             }
+         else:
+             query = {"%s__in" % self.field.related_query_name(): instances}
++        if queryset.query.is_sliced:
++            # When prefetching, slicing should be applied per-object in prefetch_one_level.
++            queryset = queryset._chain()
++            queryset.query.clear_limits()
+         queryset = queryset.filter(**query)
+ 
+         # Since we're going to assign directly in the cache,
+@@ -404,6 +408,10 @@ class ReverseOneToOneDescriptor:
+         instance_attr = self.related.field.get_foreign_related_value
+         instances_dict = {instance_attr(inst): inst for inst in instances}
+         query = {"%s__in" % self.related.field.name: instances}
++        if queryset.query.is_sliced:
++            # When prefetching, slicing should be applied per-object in prefetch_one_level.
++            queryset = queryset._chain()
++            queryset.query.clear_limits()
+         queryset = queryset.filter(**query)
+ 
+         # Since we're going to assign directly in the cache,
+@@ -719,6 +727,10 @@ def create_reverse_many_to_one_manager(superclass, rel):
+             instance_attr = self.field.get_foreign_related_value
+             instances_dict = {instance_attr(inst): inst for inst in instances}
+             query = {"%s__in" % self.field.name: instances}
++            if queryset.query.is_sliced:
++                # When prefetching, slicing should be applied per-object in prefetch_one_level.
++                queryset = queryset._chain()
++                queryset.query.clear_limits()
+             queryset = queryset.filter(**query)
+ 
+             # Since we just bypassed this class' get_queryset(), we must manage
+@@ -1052,6 +1064,10 @@ def create_forward_many_to_many_manager(superclass, rel, reverse):
+             queryset = queryset.using(queryset._db or self._db)
+ 
+             query = {"%s__in" % self.query_field_name: instances}
++            if queryset.query.is_sliced:
++                # When prefetching, slicing should be applied per-object in prefetch_one_level.
++                queryset = queryset._chain()
++                queryset.query.clear_limits()
+             queryset = queryset._next_is_sticky().filter(**query)
+ 
+             # M2M: need to annotate the query in order to get the primary model
+diff --git a/django/db/models/query.py b/django/db/models/query.py
+index be0deb90b0..b4eb7f1a26 100644
+--- a/django/db/models/query.py
++++ b/django/db/models/query.py
+@@ -2516,11 +2516,23 @@ def prefetch_one_level(instances, prefetcher, lookup, level):
+                 obj._state.fields_cache[cache_name] = val
+         else:
+             if as_attr:
++                # Apply slicing if the queryset was sliced.
++                if lookup.queryset is not None and lookup.queryset.query.is_sliced:
++                    vals = vals[lookup.queryset.query.low_mark:lookup.queryset.query.high_mark]
+                 setattr(obj, to_attr, vals)
+             else:
++                # Apply slicing if the queryset was sliced.
++                if lookup.queryset is not None and lookup.queryset.query.is_sliced:
++                    vals = vals[lookup.queryset.query.low_mark:lookup.queryset.query.high_mark]
+                 manager = getattr(obj, to_attr)
+                 if leaf and lookup.queryset is not None:
+-                    qs = manager._apply_rel_filters(lookup.queryset)
++                    if lookup.queryset.query.is_sliced:
++                        # When prefetching, slicing should be applied per-object.
++                        queryset = lookup.queryset._chain()
++                        queryset.query.clear_limits()
++                        qs = manager._apply_rel_filters(queryset)
++                    else:
++                        qs = manager._apply_rel_filters(lookup.queryset)
+                 else:
+                     qs = manager.get_queryset()
+                 qs._result_cache = vals

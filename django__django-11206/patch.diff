@@ -1,0 +1,27 @@
+diff --git a/django/utils/numberformat.py b/django/utils/numberformat.py
+index 88b35fc435..2084f64a86 100644
+--- a/django/utils/numberformat.py
++++ b/django/utils/numberformat.py
+@@ -29,8 +29,21 @@ def format(number, decimal_sep, decimal_pos=None, grouping=0, thousand_sep='',
+     if isinstance(number, Decimal):
+         # Format values with more than 200 digits (an arbitrary cutoff) using
+         # scientific notation to avoid high memory usage in {:f}'.format().
+-        _, digits, exponent = number.as_tuple()
++        sign_value, digits, exponent = number.as_tuple()
+         if abs(exponent) + len(digits) > 200:
++            # When decimal_pos is specified, check if the number is too small to
++            # be represented with that precision. If so, format as zero with the
++            # specified decimal positions.
++            if decimal_pos is not None and exponent < 0:
++                # For negative exponent, the number is less than 1.
++                # If abs(exponent) > decimal_pos, the number is smaller than what
++                # can be represented with decimal_pos decimal positions.
++                # For example: 1e-200 with decimal_pos=2 should be 0.00
++                if abs(exponent) > decimal_pos:
++                    # Number is too small to represent with this precision
++                    # sign_value: 0 for positive, 1 for negative
++                    sign = '-' if sign_value else ''
++                    return sign + '0' + decimal_sep + '0' * decimal_pos
+             number = '{:e}'.format(number)
+             coefficient, exponent = number.split('e')
+             # Format the coefficient.

@@ -1,0 +1,176 @@
+diff --git a/sympy/core/basic.py b/sympy/core/basic.py
+index db4e97184..02bff0ee4 100644
+--- a/sympy/core/basic.py
++++ b/sympy/core/basic.py
+@@ -1,6 +1,7 @@
+ """Base class for all the objects in SymPy"""
+ from __future__ import print_function, division
+-from collections import Mapping, defaultdict
++from collections import defaultdict
++from collections.abc import Mapping
+ from itertools import chain
+ 
+ from .assumptions import BasicMeta, ManagedProperties
+@@ -313,10 +314,10 @@ def __eq__(self, other):
+             try:
+                 other = _sympify(other)
+             except SympifyError:
+-                return False    # sympy != other
++                return NotImplemented    # sympy != other
+ 
+             if type(self) != type(other):
+-                return False
++                return NotImplemented
+ 
+         return self._hashable_content() == other._hashable_content()
+ 
+@@ -329,7 +330,10 @@ def __ne__(self, other):
+ 
+            but faster
+         """
+-        return not self.__eq__(other)
++        result = self.__eq__(other)
++        if result is NotImplemented:
++            return NotImplemented
++        return not result
+ 
+     def dummy_eq(self, other, symbol=None):
+         """
+@@ -1174,7 +1178,10 @@ def _has(self, pattern):
+ 
+         try:
+             match = pattern._has_matcher()
+-            return any(match(arg) for arg in preorder_traversal(self))
++            def _match_result(arg):
++                result = match(arg)
++                return result if result is not NotImplemented else False
++            return any(_match_result(arg) for arg in preorder_traversal(self))
+         except AttributeError:
+             return any(arg == pattern for arg in preorder_traversal(self))
+ 
+diff --git a/sympy/core/function.py b/sympy/core/function.py
+index 75dd9ec15..3dcd1260b 100644
+--- a/sympy/core/function.py
++++ b/sympy/core/function.py
+@@ -1596,7 +1596,7 @@ def __call__(self, *args):
+ 
+     def __eq__(self, other):
+         if not isinstance(other, Lambda):
+-            return False
++            return NotImplemented
+         if self.nargs != other.nargs:
+             return False
+ 
+@@ -1606,7 +1606,10 @@ def __eq__(self, other):
+         return selfexpr == otherexpr
+ 
+     def __ne__(self, other):
+-        return not(self == other)
++        result = self == other
++        if result is NotImplemented:
++            return NotImplemented
++        return not result
+ 
+     def __hash__(self):
+         return super(Lambda, self).__hash__()
+@@ -1760,7 +1763,10 @@ def __eq__(self, other):
+         return self._expr == other._expr
+ 
+     def __ne__(self, other):
+-        return not(self == other)
++        result = self == other
++        if result is NotImplemented:
++            return NotImplemented
++        return not result
+ 
+     def __hash__(self):
+         return super(Subs, self).__hash__()
+diff --git a/sympy/core/numbers.py b/sympy/core/numbers.py
+index 864d05508..ea2da9f5f 100644
+--- a/sympy/core/numbers.py
++++ b/sympy/core/numbers.py
+@@ -1258,7 +1258,7 @@ def __eq__(self, other):
+         try:
+             other = _sympify(other)
+         except SympifyError:
+-            return False    # sympy != other  -->  not ==
++            return NotImplemented    # sympy != other  -->  not ==
+         if isinstance(other, NumberSymbol):
+             if other.is_irrational:
+                 return False
+@@ -1273,10 +1273,13 @@ def __eq__(self, other):
+             # the mpf tuples
+             ompf = other._as_mpf_val(self._prec)
+             return bool(mlib.mpf_eq(self._mpf_, ompf))
+-        return False    # Float != non-Number
++        return NotImplemented    # Float != non-Number
+ 
+     def __ne__(self, other):
+-        return not self.__eq__(other)
++        result = self.__eq__(other)
++        if result is NotImplemented:
++            return NotImplemented
++        return not result
+ 
+     def __gt__(self, other):
+         try:
+@@ -1719,7 +1722,7 @@ def __eq__(self, other):
+         try:
+             other = _sympify(other)
+         except SympifyError:
+-            return False    # sympy != other  -->  not ==
++            return NotImplemented    # sympy != other  -->  not ==
+         if isinstance(other, NumberSymbol):
+             if other.is_irrational:
+                 return False
+@@ -1731,10 +1734,13 @@ def __eq__(self, other):
+                 return self.p == other.p and self.q == other.q
+             if isinstance(other, Float):
+                 return mlib.mpf_eq(self._as_mpf_val(other._prec), other._mpf_)
+-        return False
++        return NotImplemented
+ 
+     def __ne__(self, other):
+-        return not self.__eq__(other)
++        result = self.__eq__(other)
++        if result is NotImplemented:
++            return NotImplemented
++        return not result
+ 
+     def __gt__(self, other):
+         try:
+@@ -2112,7 +2118,10 @@ def __eq__(self, other):
+         return Rational.__eq__(self, other)
+ 
+     def __ne__(self, other):
+-        return not self.__eq__(other)
++        result = self.__eq__(other)
++        if result is NotImplemented:
++            return NotImplemented
++        return not result
+ 
+     def __gt__(self, other):
+         try:
+@@ -3339,16 +3348,19 @@ def __eq__(self, other):
+         try:
+             other = _sympify(other)
+         except SympifyError:
+-            return False    # sympy != other  -->  not ==
++            return NotImplemented    # sympy != other  -->  not ==
+         if self is other:
+             return True
+         if isinstance(other, Number) and self.is_irrational:
+             return False
+ 
+-        return False    # NumberSymbol != non-(Number|self)
++        return NotImplemented    # NumberSymbol != non-(Number|self)
+ 
+     def __ne__(self, other):
+-        return not self.__eq__(other)
++        result = self.__eq__(other)
++        if result is NotImplemented:
++            return NotImplemented
++        return not result
+ 
+     def __lt__(self, other):
+         try:

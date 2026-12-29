@@ -1,0 +1,27 @@
+diff --git a/sphinx/ext/napoleon/docstring.py b/sphinx/ext/napoleon/docstring.py
+index b3daa06f1..b3195452c 100644
+--- a/sphinx/ext/napoleon/docstring.py
++++ b/sphinx/ext/napoleon/docstring.py
+@@ -408,13 +408,19 @@ class GoogleDocstring:
+         has_desc = any(_desc)
+         separator = ' -- ' if has_desc else ''
+         if _name:
++            # Handle comma-separated names (e.g., "x1, x2")
++            if ',' in _name:
++                names = [n.strip() for n in _name.split(',')]
++                _name = ', '.join('**%s**' % n for n in names)
++            else:
++                _name = '**%s**' % _name
+             if _type:
+                 if '`' in _type:
+-                    field = '**%s** (%s)%s' % (_name, _type, separator)
++                    field = '%s (%s)%s' % (_name, _type, separator)
+                 else:
+-                    field = '**%s** (*%s*)%s' % (_name, _type, separator)
++                    field = '%s (*%s*)%s' % (_name, _type, separator)
+             else:
+-                field = '**%s**%s' % (_name, separator)
++                field = '%s%s' % (_name, separator)
+         elif _type:
+             if '`' in _type:
+                 field = '%s%s' % (_type, separator)
