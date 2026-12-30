@@ -1,0 +1,22 @@
+diff --git a/django/db/models/sql/query.py b/django/db/models/sql/query.py
+index 6629a1fd51..fd5551c86c 100644
+--- a/django/db/models/sql/query.py
++++ b/django/db/models/sql/query.py
+@@ -244,6 +244,17 @@ class Query(BaseExpression):
+     def has_select_fields(self):
+         return bool(self.select or self.annotation_select_mask or self.extra_select_mask)
+ 
++
++    def get_group_by_cols(self, alias=None):
++        """
++        Return columns for use in GROUP BY clause.
++        
++        Subqueries used in WHERE/HAVING clauses should not be included in GROUP BY.
++        A subquery used in an __in lookup is a filter condition, not a grouping
++        expression, so it should return an empty list.
++        """
++        return []
++
+     @cached_property
+     def base_table(self):
+         for alias in self.alias_map:

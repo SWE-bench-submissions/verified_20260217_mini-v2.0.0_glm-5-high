@@ -1,0 +1,42 @@
+diff --git a/xarray/core/computation.py b/xarray/core/computation.py
+index 7676d8e5..71f3a328 100644
+--- a/xarray/core/computation.py
++++ b/xarray/core/computation.py
+@@ -1829,7 +1829,36 @@ def where(cond, x, y, keep_attrs=None):
+     if keep_attrs is True:
+         # keep the attributes of x, the second parameter, by default to
+         # be consistent with the `where` method of `DataArray` and `Dataset`
+-        keep_attrs = lambda attrs, context: attrs[1]
++        
++        # Determine which index in attrs corresponds to x
++        # x is at index 1 in the where args, so count how many
++        # DataArrays/Variables appear before it (only cond at index 0 can be before x)
++        from .dataarray import DataArray
++        from .variable import Variable
++        from .dataset import Dataset
++        
++        if isinstance(cond, (DataArray, Variable, Dataset)):
++            # cond is a DataArray/Variable/Dataset, so x's attrs are at index 1
++            x_attrs_index = 1
++        else:
++            # cond is a scalar/array, so x's attrs are at index 0 (if x has attrs)
++            x_attrs_index = 0
++        
++        x_has_attrs = isinstance(x, (DataArray, Variable, Dataset))
++        
++        def _where_keep_attrs(attrs, context):
++            """Return attrs of x, the second argument to where."""
++            if not x_has_attrs:
++                return {}
++            if x_attrs_index < len(attrs):
++                return attrs[x_attrs_index]
++            elif x_attrs_index == 0 and len(attrs) > 0:
++                # x is expected at index 0 (cond is scalar)
++                return attrs[0]
++            else:
++                return {}
++        
++        keep_attrs = _where_keep_attrs
+ 
+     # alignment for three arguments is complicated, so don't support it yet
+     return apply_ufunc(

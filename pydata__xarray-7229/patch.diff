@@ -1,0 +1,62 @@
+diff --git a/xarray/core/computation.py b/xarray/core/computation.py
+index 3f7e8f74..f49ef282 100644
+--- a/xarray/core/computation.py
++++ b/xarray/core/computation.py
+@@ -331,7 +331,7 @@ def apply_dataarray_vfunc(
+             result_var, coords=coords, indexes=indexes, name=name, fastpath=True
+         )
+ 
+-    attrs = merge_attrs([x.attrs for x in objs], combine_attrs=keep_attrs)
++    attrs = merge_attrs([x.attrs for x in objs], combine_attrs=keep_attrs, context="data_vars")
+     if isinstance(out, tuple):
+         for da in out:
+             da.attrs = attrs
+@@ -492,7 +492,7 @@ def apply_dataset_vfunc(
+         (indexes,) = list_of_indexes
+         out = _fast_dataset(result_vars, coord_vars, indexes=indexes)
+ 
+-    attrs = merge_attrs([x.attrs for x in objs], combine_attrs=keep_attrs)
++    attrs = merge_attrs([x.attrs for x in objs], combine_attrs=keep_attrs, context="data_vars")
+     if isinstance(out, tuple):
+         for ds in out:
+             ds.attrs = attrs
+@@ -787,6 +787,7 @@ def apply_variable_ufunc(
+     attrs = merge_attrs(
+         [obj.attrs for obj in objs],
+         combine_attrs=keep_attrs,
++        context="data_vars",
+     )
+ 
+     output: list[Variable] = []
+@@ -1860,7 +1861,7 @@ def where(cond, x, y, keep_attrs=None):
+     if keep_attrs is True:
+         # keep the attributes of x, the second parameter, by default to
+         # be consistent with the `where` method of `DataArray` and `Dataset`
+-        keep_attrs = lambda attrs, context: getattr(x, "attrs", {})
++        keep_attrs = lambda attrs, context: getattr(x, "attrs", {}) if context == "data_vars" else attrs[0]
+ 
+     # alignment for three arguments is complicated, so don't support it yet
+     return apply_ufunc(
+diff --git a/xarray/core/merge.py b/xarray/core/merge.py
+index 859b3aef..22dbaeb8 100644
+--- a/xarray/core/merge.py
++++ b/xarray/core/merge.py
+@@ -294,6 +294,7 @@ def merge_collected(
+                 merged_vars[name].attrs = merge_attrs(
+                     [var.attrs for var, _ in indexed_elements],
+                     combine_attrs=combine_attrs,
++                    context="coords",
+                 )
+                 merged_indexes[name] = index
+             else:
+@@ -310,7 +311,9 @@ def merge_collected(
+ 
+                 if name in merged_vars:
+                     merged_vars[name].attrs = merge_attrs(
+-                        [var.attrs for var in variables], combine_attrs=combine_attrs
++                        [var.attrs for var in variables],
++                        combine_attrs=combine_attrs,
++                        context="coords"
+                     )
+ 
+     return merged_vars, merged_indexes

@@ -1,0 +1,178 @@
+diff --git a/pylint/config/argument.py b/pylint/config/argument.py
+index 30a5fd175..f3e34e97e 100644
+--- a/pylint/config/argument.py
++++ b/pylint/config/argument.py
+@@ -19,6 +19,7 @@ from typing import Any, Literal, Pattern, Sequence, Tuple, Union
+ 
+ from pylint import interfaces
+ from pylint import utils as pylint_utils
++from pylint.utils.utils import _splitstrip_with_quotes
+ from pylint.config.callback_actions import _CallbackAction
+ from pylint.config.deprecation_actions import _NewNamesAction, _OldNamesAction
+ 
+@@ -112,27 +113,88 @@ def _regex_transformer(value: str) -> Pattern[str]:
+ 
+ 
+ def _regexp_csv_transfomer(value: str) -> Sequence[Pattern[str]]:
+-    """Transforms a comma separated list of regular expressions."""
++    """Transforms a comma separated list of regular expressions.
++    
++    If the values are quoted, commas inside the quotes will be preserved.
++    If a value contains commas but is not quoted, it will be treated as a single
++    pattern if it looks like a regex pattern with quantifiers or character classes
++    containing commas.
++    """
+     patterns: list[Pattern[str]] = []
+-    for pattern in _csv_transformer(value):
+-        patterns.append(_regex_transformer(pattern))
++    
++    # If the value contains quotes, use CSV parsing with quote handling
++    if '"' in value:
++        for pattern in _splitstrip_with_quotes(value):
++            patterns.append(_regex_transformer(pattern))
++    elif "," in value:
++        # Check if the comma looks like it's part of regex syntax
++        # (inside a quantifier like {1,3} or character class like [a-z,])
++        import re as re_module
++        _regex_comma_pattern = re_module.compile(
++            r"\{[^}]*,[^}]*\}|\[[^\]]*,[^\]]*\]"
++        )
++        if _regex_comma_pattern.search(value):
++            # Looks like regex syntax, try to compile as single pattern first
++            try:
++                patterns.append(_regex_transformer(value))
++            except argparse.ArgumentTypeError:
++                # If that fails, fall back to splitting
++                for pattern in _csv_transformer(value):
++                    patterns.append(_regex_transformer(pattern))
++        else:
++            # No regex syntax detected, split on commas
++            for pattern in _csv_transformer(value):
++                patterns.append(_regex_transformer(pattern))
++    else:
++        # No commas, just compile directly
++        for pattern in _csv_transformer(value):
++            patterns.append(_regex_transformer(pattern))
++    
+     return patterns
+ 
+ 
+ def _regexp_paths_csv_transfomer(value: str) -> Sequence[Pattern[str]]:
+-    """Transforms a comma separated list of regular expressions paths."""
++    """Transforms a comma separated list of regular expressions paths.
++    
++    If the values are quoted, commas inside the quotes will be preserved.
++    If a value contains commas but is not quoted, it will be treated as a single
++    pattern if it looks like a regex pattern with quantifiers or character classes
++    containing commas.
++    """
+     patterns: list[Pattern[str]] = []
+-    for pattern in _csv_transformer(value):
+-        patterns.append(
+-            re.compile(
+-                str(pathlib.PureWindowsPath(pattern)).replace("\\", "\\\\")
+-                + "|"
+-                + pathlib.PureWindowsPath(pattern).as_posix()
+-            )
++    
++    def _compile_path_pattern(pattern: str) -> Pattern[str]:
++        return re.compile(
++            str(pathlib.PureWindowsPath(pattern)).replace(chr(92), chr(92)*2)
++            + "|"
++            + pathlib.PureWindowsPath(pattern).as_posix()
++        )
++    
++    # If the value contains quotes, use CSV parsing with quote handling
++    if '"' in value:
++        for pattern in _splitstrip_with_quotes(value):
++            patterns.append(_compile_path_pattern(pattern))
++    elif "," in value:
++        # Check if the comma looks like it's part of regex syntax
++        # (inside a quantifier like {1,3} or character class like [a-z,])
++        import re as re_module
++        _regex_comma_pattern = re_module.compile(
++            r"\{[^}]*,[^}]*\}|\[[^\]]*,[^\]]*\]"
+         )
++        if _regex_comma_pattern.search(value):
++            # Looks like regex syntax, treat as single pattern
++            patterns.append(_compile_path_pattern(value))
++        else:
++            # No regex syntax detected, split on commas
++            for pattern in _csv_transformer(value):
++                patterns.append(_compile_path_pattern(pattern))
++    else:
++        # No commas, use normal csv parsing
++        for pattern in _csv_transformer(value):
++            patterns.append(_compile_path_pattern(pattern))
++    
+     return patterns
+ 
+-
+ _TYPE_TRANSFORMERS: dict[str, Callable[[str], _ArgumentTypes]] = {
+     "choice": str,
+     "csv": _csv_transformer,
+diff --git a/pylint/utils/__init__.py b/pylint/utils/__init__.py
+index 61833a598..4c5ebadeb 100644
+--- a/pylint/utils/__init__.py
++++ b/pylint/utils/__init__.py
+@@ -15,6 +15,7 @@ from pylint.utils.utils import (
+     IsortDriver,
+     _check_csv,
+     _splitstrip,
++    _splitstrip_with_quotes,
+     _unquote,
+     decoding_stream,
+     diff_string,
+@@ -33,6 +34,7 @@ __all__ = [
+     "IsortDriver",
+     "_check_csv",
+     "_splitstrip",
++    "_splitstrip_with_quotes",
+     "_unquote",
+     "decoding_stream",
+     "diff_string",
+diff --git a/pylint/utils/utils.py b/pylint/utils/utils.py
+index fa7f7b92f..d9604a69d 100644
+--- a/pylint/utils/utils.py
++++ b/pylint/utils/utils.py
+@@ -232,6 +232,40 @@ def _splitstrip(string: str, sep: str = ",") -> list[str]:
+     return [word.strip() for word in string.split(sep) if word.strip()]
+ 
+ 
++def _splitstrip_with_quotes(string: str) -> list[str]:
++    """Split a string on commas, but respect quoted strings.
++
++    This function handles CSV-like input where values may be quoted with
++    double quotes. Commas inside quoted strings are preserved.
++
++    >>> _splitstrip_with_quotes('a, b, c')
++    ['a', 'b', 'c']
++    >>> _splitstrip_with_quotes('"a, b", c')
++    ['a, b', 'c']
++    >>> _splitstrip_with_quotes('"(foo{1,3})"')
++    ['(foo{1,3})']
++
++    :param string: a csv line potentially containing quoted values
++    :return: a list of stripped strings with quotes removed from quoted values
++    """
++    if not string:
++        return []
++
++    # Check if the string contains any quotes
++    if '"' not in string:
++        # No quotes, use simple split
++        return [word.strip() for word in string.split(",") if word.strip()]
++
++    # Use csv module to handle quoted values
++    import csv
++    from io import StringIO
++
++    reader = csv.reader(StringIO(string), skipinitialspace=True)
++    result = next(reader)
++    # Filter out empty strings
++    return [x for x in result if x]
++
++
+ def _unquote(string: str) -> str:
+     """Remove optional quotes (simple or double) from the string.
+ 

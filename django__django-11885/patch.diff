@@ -1,0 +1,66 @@
+diff --git a/django/db/models/deletion.py b/django/db/models/deletion.py
+index ae82d26340..99e1edf48f 100644
+--- a/django/db/models/deletion.py
++++ b/django/db/models/deletion.py
+@@ -4,6 +4,7 @@ from operator import attrgetter
+ 
+ from django.db import IntegrityError, connections, transaction
+ from django.db.models import signals, sql
++from django.db.models.sql.where import WhereNode, OR
+ 
+ 
+ class ProtectedError(IntegrityError):
+@@ -78,6 +79,44 @@ class Collector:
+         # parent.
+         self.dependencies = {}  # {model: {models}}
+ 
++    def _combine_fast_deletes(self):
++        """
++        Combine fast_deletes for the same model into a single QuerySet.
++        This reduces the number of DELETE queries by combining conditions
++        using OR for each model.
++        """
++        if not self.fast_deletes:
++            return []
++        
++        # Group fast_deletes by model
++        model_fast_deletes = {}
++        for qs in self.fast_deletes:
++            model = qs.model
++            model_fast_deletes.setdefault(model, []).append(qs)
++        
++        # Combine querysets for each model
++        combined = []
++        for model, querysets in model_fast_deletes.items():
++            if len(querysets) == 1:
++                combined.append(querysets[0])
++            else:
++                # Combine all WHERE clauses using OR
++                combined_where = WhereNode()
++                combined_where.connector = OR
++                for qs in querysets:
++                    if qs.query.where.connector == 'AND' and len(qs.query.where.children) == 1:
++                        # If the WHERE clause is a simple AND with one child,
++                        # add just that child to avoid unnecessary nesting
++                        combined_where.add(qs.query.where.children[0], OR)
++                    else:
++                        combined_where.add(qs.query.where.clone(), OR)
++                # Create a new queryset with the combined WHERE clause
++                combined_qs = model._base_manager.using(self.using)
++                combined_qs.query.where = combined_where
++                combined.append(combined_qs)
++        
++        return combined
++
+     def add(self, objs, source=None, nullable=False, reverse_dependency=False):
+         """
+         Add 'objs' to the collection of objects to be deleted.  If the call is
+@@ -310,7 +349,7 @@ class Collector:
+                     )
+ 
+             # fast deletes
+-            for qs in self.fast_deletes:
++            for qs in self._combine_fast_deletes():
+                 count = qs._raw_delete(using=self.using)
+                 deleted_counter[qs.model._meta.label] += count
+ 

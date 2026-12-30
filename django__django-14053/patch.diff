@@ -1,0 +1,34 @@
+diff --git a/django/contrib/staticfiles/storage.py b/django/contrib/staticfiles/storage.py
+index 494890cc23..27b00fdb5d 100644
+--- a/django/contrib/staticfiles/storage.py
++++ b/django/contrib/staticfiles/storage.py
+@@ -236,7 +236,6 @@ class HashedFilesMixin:
+         for i in range(self.max_post_process_passes):
+             substitutions = False
+             for name, hashed_name, processed, subst in self._post_process(paths, adjustable_paths, hashed_files):
+-                yield name, hashed_name, processed
+                 substitutions = substitutions or subst
+ 
+             if not substitutions:
+@@ -280,6 +279,8 @@ class HashedFilesMixin:
+                 if name in adjustable_paths:
+                     old_hashed_name = hashed_name
+                     content = original_file.read().decode('utf-8')
++                    # Track if we've already yielded an error for this file
++                    error = False
+                     for extension, patterns in self._patterns.items():
+                         if matches_patterns(path, (extension,)):
+                             for pattern, template in patterns:
+@@ -288,6 +289,12 @@ class HashedFilesMixin:
+                                     content = pattern.sub(converter, content)
+                                 except ValueError as exc:
+                                     yield name, None, exc, False
++                                    error = True
++                                    break
++                        if error:
++                            break
++                    if error:
++                        continue
+                     if hashed_file_exists:
+                         self.delete(hashed_name)
+                     # then save the processed result

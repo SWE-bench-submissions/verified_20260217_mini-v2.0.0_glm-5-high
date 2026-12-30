@@ -1,0 +1,127 @@
+diff --git a/sphinx/builders/linkcheck.py b/sphinx/builders/linkcheck.py
+index dd5317087..e234a63e4 100644
+--- a/sphinx/builders/linkcheck.py
++++ b/sphinx/builders/linkcheck.py
+@@ -17,6 +17,7 @@ from html.parser import HTMLParser
+ from os import path
+ from typing import Any, Dict, List, Set, Tuple
+ from urllib.parse import unquote, urlparse
++import posixpath
+ 
+ from docutils import nodes
+ from docutils.nodes import Node
+@@ -208,21 +209,109 @@ class CheckExternalLinksBuilder(Builder):
+                 else:
+                     return 'redirected', new_url, 0
+ 
++        def check_local_link(uri: str, docname: str) -> Tuple[str, str, int]:
++            """Check a local link (link to another document in the project).
++
++            Returns (status, info, code) where:
++            - status: 'working', 'broken', or 'ignored'
++            - info: additional information (error message for broken links)
++            - code: HTTP-like code (0 for local links)
++            """
++            # Check for various link formats
++            # uri could be:
++            # - 'page.html' (link to another page)
++            # - 'page.html#anchor' (link to anchor in another page)
++            # - '#anchor' (link to anchor in same page - already handled)
++
++            # Split off anchor if present
++            if '#' in uri:
++                path, anchor = uri.split('#', 1)
++            else:
++                path = uri
++                anchor = None
++
++            # Handle empty path (anchor-only link already filtered out above)
++            if not path:
++                return 'broken', 'Empty path in local link', 0
++
++            # Remove link suffix (e.g., .html, .htm)
++            # Links can use various HTML extensions; strip them to get the docname
++            for link_suffix in ['.html', '.htm', '.HTM', '.HTML']:
++                if path.endswith(link_suffix):
++                    target_docname = path[:-len(link_suffix)]
++                    break
++            else:
++                target_docname = path
++
++            # Resolve relative path
++            if target_docname.startswith('/'):
++                # Absolute path from root
++                target_docname = target_docname.lstrip('/')
++            else:
++                # Relative path - resolve relative to current document
++                if '/' in docname:
++                    base_dir = posixpath.dirname(docname)
++                else:
++                    base_dir = '.'
++                target_docname = posixpath.normpath(posixpath.join(base_dir, target_docname))
++
++            # Check if the document exists
++            if target_docname not in self.env.found_docs:
++                return 'broken', 'Unknown document: ' + target_docname, 0
++
++            # Check anchor if present
++            if anchor:
++                # Get the standard domain to check labels
++                std_domain = self.env.domains.get('std')
++                if std_domain:
++                    # Check if anchor is a known label
++                    if anchor in std_domain.labels:
++                        label_docname, label_id, _ = std_domain.labels[anchor]
++                        if label_docname != target_docname:
++                            return 'broken', 'Anchor %s points to different document: %s' % (anchor, label_docname), 0
++                        # Anchor exists and points to the correct document
++                        return 'working', '', 0
++
++                    if anchor in std_domain.anonlabels:
++                        label_docname, label_id = std_domain.anonlabels[anchor]
++                        if label_docname != target_docname:
++                            return 'broken', 'Anchor %s points to different document: %s' % (anchor, label_docname), 0
++                        # Anchor exists and points to the correct document
++                        return 'working', '', 0
++
++                # Check if anchor exists in the document's IDs
++                try:
++                    doctree = self.env.get_doctree(target_docname)
++                    if anchor not in doctree.ids:
++                        return 'broken', 'Anchor %s not found in document %s' % (anchor, target_docname), 0
++                except Exception:
++                    return 'broken', 'Could not check anchor %s in document %s' % (anchor, target_docname), 0
++
++            return 'working', '', 0
++
+         def check() -> Tuple[str, str, int]:
+             # check for various conditions without bothering the network
+-            if len(uri) == 0 or uri.startswith(('#', 'mailto:', 'ftp:')):
++            if len(uri) == 0 or uri.startswith(('mailto:', 'ftp:')):
++                return 'unchecked', '', 0
++
++            # Check for ignore patterns first
++            for rex in self.to_ignore:
++                if rex.match(uri):
++                    return 'ignored', '', 0
++
++            if uri.startswith('#'):
++                # Anchor-only link, check if it exists in current document
++                # These are typically handled by Sphinx's reference resolution
+                 return 'unchecked', '', 0
+             elif not uri.startswith(('http:', 'https:')):
+-                return 'local', '', 0
++                # Check local links
++                return check_local_link(uri, docname)
+             elif uri in self.good:
+                 return 'working', 'old', 0
+             elif uri in self.broken:
+                 return 'broken', self.broken[uri], 0
+             elif uri in self.redirected:
+                 return 'redirected', self.redirected[uri][0], self.redirected[uri][1]
+-            for rex in self.to_ignore:
+-                if rex.match(uri):
+-                    return 'ignored', '', 0
+ 
+             # need to actually check the URI
+             for _ in range(self.app.config.linkcheck_retries):

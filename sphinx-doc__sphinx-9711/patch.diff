@@ -1,0 +1,67 @@
+diff --git a/sphinx/application.py b/sphinx/application.py
+index 4a75a83fe..29785ce14 100644
+--- a/sphinx/application.py
++++ b/sphinx/application.py
+@@ -27,6 +27,22 @@ from docutils.parsers.rst import Directive, roles
+ from docutils.transforms import Transform
+ from pygments.lexer import Lexer
+ 
++from packaging.version import Version
++
++
++def _parse_version(version: str) -> Version:
++    """Parse version string, handling non-PEP440 compliant strings."""
++    # Try to parse the version string as-is first
++    try:
++        return Version(version)
++    except Exception:
++        # If parsing fails, try to extract the base version
++        # Handle cases like "4.3.0+/26c1233be" by taking only the valid part
++        # Version strings with local identifiers use "+", but after that
++        # any non-PEP440 suffix should be stripped
++        base_version = version.split('/')[0].rstrip('+')
++        return Version(base_version)
++
+ import sphinx
+ from sphinx import locale, package_dir
+ from sphinx.config import Config
+@@ -223,7 +239,7 @@ class Sphinx:
+         self._init_i18n()
+ 
+         # check the Sphinx version if requested
+-        if self.config.needs_sphinx and self.config.needs_sphinx > sphinx.__display_version__:
++        if self.config.needs_sphinx and _parse_version(self.config.needs_sphinx) > _parse_version(sphinx.__display_version__):
+             raise VersionRequirementError(
+                 __('This project needs at least Sphinx v%s and therefore cannot '
+                    'be built with this version.') % self.config.needs_sphinx)
+@@ -402,7 +418,7 @@ class Sphinx:
+ 
+         .. versionadded:: 1.0
+         """
+-        if version > sphinx.__display_version__[:3]:
++        if _parse_version(version) > _parse_version(sphinx.__display_version__):
+             raise VersionRequirementError(version)
+ 
+     # event interface
+diff --git a/sphinx/extension.py b/sphinx/extension.py
+index 7ec6c8518..eb63ebbfd 100644
+--- a/sphinx/extension.py
++++ b/sphinx/extension.py
+@@ -10,6 +10,8 @@
+ 
+ from typing import TYPE_CHECKING, Any, Dict
+ 
++from packaging.version import Version
++
+ from sphinx.config import Config
+ from sphinx.errors import VersionRequirementError
+ from sphinx.locale import __
+@@ -51,7 +53,7 @@ def verify_needs_extensions(app: "Sphinx", config: Config) -> None:
+                               'but it is not loaded.'), extname)
+             continue
+ 
+-        if extension.version == 'unknown version' or reqversion > extension.version:
++        if extension.version == 'unknown version' or Version(reqversion) > Version(extension.version):
+             raise VersionRequirementError(__('This project needs the extension %s at least in '
+                                              'version %s and therefore cannot be built with '
+                                              'the loaded version (%s).') %

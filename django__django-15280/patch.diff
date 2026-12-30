@@ -1,0 +1,76 @@
+diff --git a/django/db/models/fields/related_descriptors.py b/django/db/models/fields/related_descriptors.py
+index d5aa968400..c3c21aa3f6 100644
+--- a/django/db/models/fields/related_descriptors.py
++++ b/django/db/models/fields/related_descriptors.py
+@@ -145,7 +145,16 @@ class ForwardManyToOneDescriptor:
+         if not remote_field.multiple:
+             for rel_obj in queryset:
+                 instance = instances_dict[rel_obj_attr(rel_obj)]
+-                remote_field.set_cached_value(rel_obj, instance)
++                # Check if the reverse relation is already cached. If it is, and
++                # the cached instance has the same primary key as the current
++                # instance, don't overwrite it to avoid losing prefetched instances
++                # with different deferred fields.
++                if not remote_field.is_cached(rel_obj):
++                    remote_field.set_cached_value(rel_obj, instance)
++                else:
++                    cached_instance = remote_field.get_cached_value(rel_obj)
++                    if cached_instance is None or cached_instance.pk != instance.pk:
++                        remote_field.set_cached_value(rel_obj, instance)
+         return queryset, rel_obj_attr, instance_attr, True, self.field.get_cache_name(), False
+ 
+     def get_object(self, instance):
+@@ -264,7 +273,16 @@ class ForwardManyToOneDescriptor:
+         # the related object to the current instance to avoid an extra SQL
+         # query if it's accessed later on.
+         if value is not None and not remote_field.multiple:
+-            remote_field.set_cached_value(value, instance)
++            # Check if the reverse relation is already cached. If it is, and
++            # the cached instance has the same primary key as the current
++            # instance, don't overwrite it to avoid losing prefetched instances
++            # with different deferred fields.
++            if not remote_field.is_cached(value):
++                remote_field.set_cached_value(value, instance)
++            else:
++                cached_instance = remote_field.get_cached_value(value)
++                if cached_instance is None or cached_instance.pk != instance.pk:
++                    remote_field.set_cached_value(value, instance)
+ 
+     def __reduce__(self):
+         """
+@@ -377,7 +395,16 @@ class ReverseOneToOneDescriptor:
+         # we must manage the reverse relation cache manually.
+         for rel_obj in queryset:
+             instance = instances_dict[rel_obj_attr(rel_obj)]
+-            self.related.field.set_cached_value(rel_obj, instance)
++            # Check if the forward relation is already cached. If it is, and
++            # the cached instance has the same primary key as the current
++            # instance, don't overwrite it to avoid losing prefetched instances
++            # with different deferred fields.
++            if not self.related.field.is_cached(rel_obj):
++                self.related.field.set_cached_value(rel_obj, instance)
++            else:
++                cached_instance = self.related.field.get_cached_value(rel_obj)
++                if cached_instance is None or cached_instance.pk != instance.pk:
++                    self.related.field.set_cached_value(rel_obj, instance)
+         return queryset, rel_obj_attr, instance_attr, True, self.related.get_cache_name(), False
+ 
+     def __get__(self, instance, cls=None):
+@@ -647,7 +674,16 @@ def create_reverse_many_to_one_manager(superclass, rel):
+             # the reverse relation manually.
+             for rel_obj in queryset:
+                 instance = instances_dict[rel_obj_attr(rel_obj)]
+-                setattr(rel_obj, self.field.name, instance)
++                # Check if the forward relation is already cached. If it is, and
++                # the cached instance has the same primary key as the current
++                # instance, don't overwrite it to avoid losing prefetched instances
++                # with different deferred fields.
++                if not self.field.is_cached(rel_obj):
++                    setattr(rel_obj, self.field.name, instance)
++                else:
++                    cached_instance = self.field.get_cached_value(rel_obj)
++                    if cached_instance is None or cached_instance.pk != instance.pk:
++                        setattr(rel_obj, self.field.name, instance)
+             cache_name = self.field.remote_field.get_cache_name()
+             return queryset, rel_obj_attr, instance_attr, False, cache_name, False
+ 

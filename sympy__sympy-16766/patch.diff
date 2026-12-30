@@ -1,0 +1,19 @@
+diff --git a/sympy/printing/pycode.py b/sympy/printing/pycode.py
+index a3f031073..a8d3fbce8 100644
+--- a/sympy/printing/pycode.py
++++ b/sympy/printing/pycode.py
+@@ -343,6 +343,14 @@ def _print_Stream(self, strm):
+         else:
+             return self._print(strm.name)
+ 
++    def _print_Indexed(self, expr):
++        inds = [self._print(i) for i in expr.indices]
++        return "{}[{}]".format(
++            self._print(expr.base.label), ", ".join(inds))
++
++    def _print_Idx(self, expr):
++        return self._print(expr.label)
++
+     def _print_NoneToken(self, arg):
+         return 'None'
+ 

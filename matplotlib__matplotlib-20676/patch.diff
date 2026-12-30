@@ -1,0 +1,31 @@
+diff --git a/lib/matplotlib/widgets.py b/lib/matplotlib/widgets.py
+index a199e45d4..6a6eb126e 100644
+--- a/lib/matplotlib/widgets.py
++++ b/lib/matplotlib/widgets.py
+@@ -2366,10 +2366,24 @@ class ToolLineHandles:
+             line_props = {}
+         line_props.update({'visible': False, 'animated': useblit})
+ 
+-        line_fun = ax.axvline if self.direction == 'horizontal' else ax.axhline
+         self._line_props = line_props
+ 
+-        self.artists = [line_fun(p, **line_props) for p in positions]
++        # Create the lines directly with Line2D to avoid triggering autoscale.
++        # We use the same transform that axvline/axhline use.
++        if self.direction == 'horizontal':
++            trans = ax.get_xaxis_transform(which='grid')
++            self.artists = [
++                Line2D([p, p], [0, 1], transform=trans, **line_props)
++                for p in positions
++            ]
++        else:
++            trans = ax.get_yaxis_transform(which='grid')
++            self.artists = [
++                Line2D([0, 1], [p, p], transform=trans, **line_props)
++                for p in positions
++            ]
++        for artist in self.artists:
++            ax.add_line(artist)
+ 
+     @property
+     def positions(self):

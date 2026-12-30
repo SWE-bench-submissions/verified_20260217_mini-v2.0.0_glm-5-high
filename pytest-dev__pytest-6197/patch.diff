@@ -1,0 +1,34 @@
+diff --git a/src/_pytest/python.py b/src/_pytest/python.py
+index 306e5f217..37265ac25 100644
+--- a/src/_pytest/python.py
++++ b/src/_pytest/python.py
+@@ -639,13 +639,24 @@ class Package(Module):
+         return path in self.session._initialpaths
+ 
+     def collect(self):
+-        self._mount_obj_if_needed()
++        # For packages, we need to import the __init__.py file to apply
++        # package-level markers, but we should only do this if either:
++        # 1. The __init__.py matches python_files patterns (it's a test module)
++        # 2. We're explicitly collecting the package (it was passed as an argument)
+         this_path = self.fspath.dirpath()
+         init_module = this_path.join("__init__.py")
+-        if init_module.check(file=1) and path_matches_patterns(
+-            init_module, self.config.getini("python_files")
+-        ):
+-            yield Module(init_module, self)
++        if init_module.check(file=1):
++            if path_matches_patterns(
++                init_module, self.config.getini("python_files")
++            ):
++                # It matches python_files, so treat it as a test module
++                self._mount_obj_if_needed()
++                yield Module(init_module, self)
++            elif not init_module.basename == "__init__.py":
++                # Shouldn't happen, but just in case
++                pass
++            # else: __init__.py doesn't match python_files, don't import it
++            # This fixes the regression where all __init__.py files were being imported
+         pkg_prefixes = set()
+         for path in this_path.visit(rec=self._recurse, bf=True, sort=True):
+             # We will visit our own __init__.py file, in which case we skip it.
